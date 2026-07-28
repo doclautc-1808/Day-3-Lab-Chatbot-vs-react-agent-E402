@@ -1,0 +1,57 @@
+flowchart TD
+    START([Người dùng gửi yêu cầu phức tạp]) --> INIT[Khởi tạo ReAct Agent<br/>Scratchpad rỗng · Iteration = 1]
+    INIT --> PROMPT[Tạo prompt từ câu hỏi + Scratchpad]
+    PROMPT --> LLM[LLM thực hiện Thought<br/>và tạo bước tiếp theo]
+    LLM --> PARSE{Phản hồi hợp lệ?}
+
+    PARSE -->|Không đúng format| FORMAT_ERR[Observation: INVALID_REACT_FORMAT]
+    PARSE -->|Final Answer| FINAL[Trả câu trả lời cho người dùng]
+    PARSE -->|Action| ACTION_OK{Tên tool và JSON arguments<br/>có hợp lệ?}
+
+    ACTION_OK -->|JSON sai| ACTION_ERR[Observation: ACTION_PARSE_ERROR]
+    ACTION_OK -->|Tool không tồn tại| UNKNOWN_ERR[Observation: UNKNOWN_TOOL]
+    ACTION_OK -->|Hợp lệ| ROUTER{Tool Router}
+
+    ROUTER -->|search_rentals| SEARCH[🔍 Tìm nhà theo<br/>khu vực · ngân sách · loại nhà]
+    ROUTER -->|get_listing_details| DETAILS[🏠 Lấy chi tiết theo listing_id]
+    ROUTER -->|get_available_slots| SLOTS[📅 Kiểm tra lịch trống theo<br/>listing_id · ngày xem]
+    ROUTER -->|book_viewing| BOOK_GUARD{Đã đủ thông tin và<br/>người dùng xác nhận?}
+
+    BOOK_GUARD -->|Chưa| CONFIRM_ERR[Observation: CONFIRMATION_REQUIRED<br/>hoặc MISSING_REQUIRED_FIELD]
+    BOOK_GUARD -->|Rồi| BOOK[✅ Đặt lịch xem nhà<br/>và cập nhật khung giờ]
+
+    SEARCH --> TOOL_RESULT{Kết quả tool}
+    DETAILS --> TOOL_RESULT
+    SLOTS --> TOOL_RESULT
+    BOOK --> TOOL_RESULT
+
+    TOOL_RESULT -->|Thành công| OBS_SUCCESS[Observation: status = success<br/>Dữ liệu thực tế từ tool]
+    TOOL_RESULT -->|Dữ liệu không hợp lệ<br/>không tìm thấy · hết chỗ · lỗi hệ thống| OBS_ERROR[Observation: status = error<br/>kèm error_code và message]
+
+    FORMAT_ERR --> SCRATCHPAD[Cập nhật Scratchpad<br/>Thought · Action · Observation]
+    ACTION_ERR --> SCRATCHPAD
+    UNKNOWN_ERR --> SCRATCHPAD
+    CONFIRM_ERR --> SCRATCHPAD
+    OBS_SUCCESS --> SCRATCHPAD
+    OBS_ERROR --> SCRATCHPAD
+
+    SCRATCHPAD --> LIMIT{Đã đạt MAX_ITERATIONS = 3?}
+    LIMIT -->|Chưa| NEXT[Tăng Iteration]
+    NEXT --> PROMPT
+    LIMIT -->|Rồi| STOP[Guardrail ngắt vòng lặp an toàn]
+    STOP --> FALLBACK[Thông báo chưa thể hoàn tất<br/>và yêu cầu bổ sung thông tin hoặc thử lại]
+
+    FINAL --> END([Kết thúc])
+    FALLBACK --> END
+
+    classDef agent fill:#ede9fe,stroke:#7c3aed,color:#2e1065;
+    classDef decision fill:#fef3c7,stroke:#d97706,color:#78350f;
+    classDef tool fill:#dbeafe,stroke:#2563eb,color:#172554;
+    classDef success fill:#dcfce7,stroke:#16a34a,color:#14532d;
+    classDef error fill:#fee2e2,stroke:#dc2626,color:#7f1d1d;
+
+    class INIT,PROMPT,LLM,SCRATCHPAD,NEXT agent;
+    class PARSE,ACTION_OK,ROUTER,BOOK_GUARD,TOOL_RESULT,LIMIT decision;
+    class SEARCH,DETAILS,SLOTS,BOOK tool;
+    class OBS_SUCCESS,FINAL,END success;
+    class FORMAT_ERR,ACTION_ERR,UNKNOWN_ERR,CONFIRM_ERR,OBS_ERROR,STOP,FALLBACK error;
