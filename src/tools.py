@@ -4,6 +4,10 @@ Nơi khai báo tất cả các "món đồ nghề" mà ReAct Agent có thể g�
 """
 
 import json
+import math
+import re
+from datetime import date
+from functools import wraps
 
 # =============================================================================
 # MỐC 1 - DANH SÁCH TOOL CHO ĐỀ TÀI:
@@ -119,6 +123,67 @@ def _to_json(payload: dict) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _error_response(error_code: str, message: str) -> str:
+    """Tạo chuỗi JSON lỗi thống nhất cho tất cả các tool."""
+    return _to_json({
+        "status": "error",
+        "error_code": error_code,
+        "message": message,
+    })
+
+
+def _safe_tool(function):
+    """Bảo đảm public tool luôn trả chuỗi và không làm Agent bị crash."""
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        try:
+            result = function(*args, **kwargs)
+            if not isinstance(result, str):
+                return _error_response(
+                    "INVALID_TOOL_RESPONSE",
+                    "Công cụ trả về kết quả không đúng định dạng chuỗi.",
+                )
+            return result
+        except Exception:
+            return _error_response(
+                "INTERNAL_TOOL_ERROR",
+                "Công cụ tạm thời không thể xử lý yêu cầu. Vui lòng thử lại.",
+            )
+
+    return wrapper
+
+
+def _parse_iso_date(value: str):
+    """Đọc ngày YYYY-MM-DD; trả về None nếu sai định dạng hoặc không tồn tại."""
+    if not isinstance(value, str) or re.fullmatch(r"\d{4}-\d{2}-\d{2}", value.strip()) is None:
+        return None
+    try:
+        return date.fromisoformat(value.strip())
+    except ValueError:
+        return None
+
+
+def _is_valid_time(value: str) -> bool:
+    """Kiểm tra giờ 24 tiếng theo định dạng HH:MM."""
+    if not isinstance(value, str):
+        return False
+    match = re.fullmatch(r"(\d{2}):(\d{2})", value.strip())
+    if match is None:
+        return False
+    hour, minute = (int(part) for part in match.groups())
+    return 0 <= hour <= 23 and 0 <= minute <= 59
+
+
+def _normalize_phone(value: str):
+    """Chuẩn hóa số điện thoại; trả về None nếu không có 9-12 chữ số."""
+    if not isinstance(value, str):
+        return None
+    normalized = re.sub(r"[\s.()-]", "", value.strip())
+    if re.fullmatch(r"\+?\d{9,12}", normalized) is None:
+        return None
+    return normalized
+
+
 def _find_listing(listing_id: str):
     """Tìm một tin đăng theo mã; trả về None nếu không tồn tại."""
     normalized_id = str(listing_id).strip().upper()
@@ -128,6 +193,7 @@ def _find_listing(listing_id: str):
     )
 
 
+@_safe_tool
 def search_rentals(
     location: str,
     max_price: int,
@@ -161,23 +227,25 @@ def search_rentals(
         ``search_rentals("Gia Lâm", 5000000, "phòng trọ")``
     """
     if not isinstance(location, str) or not location.strip():
-        return _to_json({
-            "status": "error",
-            "error_code": "INVALID_LOCATION",
-            "message": "Khu vực tìm kiếm không được để trống.",
-        })
-    if isinstance(max_price, bool) or not isinstance(max_price, (int, float)) or max_price <= 0:
-        return _to_json({
-            "status": "error",
-            "error_code": "INVALID_PRICE",
-            "message": "Giá thuê tối đa phải là số lớn hơn 0.",
-        })
+        return _error_response(
+            "INVALID_LOCATION",
+            "Khu vực tìm kiếm không được để trống.",
+        )
+    if (
+        isinstance(max_price, bool)
+        or not isinstance(max_price, (int, float))
+        or not math.isfinite(max_price)
+        or max_price <= 0
+    ):
+        return _error_response(
+            "INVALID_PRICE",
+            "Giá thuê tối đa phải là số hữu hạn lớn hơn 0.",
+        )
     if not isinstance(property_type, str):
-        return _to_json({
-            "status": "error",
-            "error_code": "INVALID_PROPERTY_TYPE",
-            "message": "Loại nhà phải là chuỗi ký tự.",
-        })
+        return _error_response(
+            "INVALID_PROPERTY_TYPE",
+            "Loại nhà phải là chuỗi ký tự.",
+        )
 
     location_query = location.strip().casefold()
     type_query = property_type.strip().casefold()
@@ -218,6 +286,7 @@ def search_rentals(
     })
 
 
+@_safe_tool
 def get_listing_details(listing_id: str) -> str:
     """Lấy thông tin đầy đủ của một tin cho thuê theo mã tin đăng.
 
@@ -239,23 +308,22 @@ def get_listing_details(listing_id: str) -> str:
         ``get_listing_details("NT001")``
     """
     if not isinstance(listing_id, str) or not listing_id.strip():
-        return _to_json({
-            "status": "error",
-            "error_code": "INVALID_LISTING_ID",
-            "message": "Mã tin đăng không được để trống.",
-        })
+        return _error_response(
+            "INVALID_LISTING_ID",
+            "Mã tin đăng không được để trống.",
+        )
 
     listing = _find_listing(listing_id)
     if listing is None:
-        return _to_json({
-            "status": "error",
-            "error_code": "LISTING_NOT_FOUND",
-            "message": f"Không tìm thấy tin đăng '{listing_id}'.",
-        })
+        return _error_response(
+            "LISTING_NOT_FOUND",
+            f"Không tìm thấy tin đăng '{listing_id}'.",
+        )
 
     return _to_json({"status": "success", "listing": listing})
 
 
+@_safe_tool
 def get_available_slots(listing_id: str, viewing_date: str) -> str:
     """Kiểm tra các khung giờ xem nhà còn trống trong một ngày.
 
@@ -279,47 +347,54 @@ def get_available_slots(listing_id: str, viewing_date: str) -> str:
         ``get_available_slots("NT001", "2026-07-30")``
     """
     if not isinstance(listing_id, str) or not listing_id.strip():
-        return _to_json({
-            "status": "error",
-            "error_code": "INVALID_LISTING_ID",
-            "message": "Mã tin đăng không được để trống.",
-        })
-    if not isinstance(viewing_date, str) or not viewing_date.strip():
-        return _to_json({
-            "status": "error",
-            "error_code": "INVALID_DATE",
-            "message": "Ngày xem nhà phải có định dạng YYYY-MM-DD.",
-        })
+        return _error_response(
+            "INVALID_LISTING_ID",
+            "Mã tin đăng không được để trống.",
+        )
+
+    parsed_date = _parse_iso_date(viewing_date)
+    if parsed_date is None:
+        return _error_response(
+            "INVALID_DATE",
+            "Ngày xem nhà không hợp lệ; vui lòng dùng định dạng YYYY-MM-DD.",
+        )
+    if parsed_date < date.today():
+        return _error_response(
+            "DATE_IN_PAST",
+            "Ngày xem nhà không được nằm trong quá khứ.",
+        )
 
     listing = _find_listing(listing_id)
     if listing is None:
-        return _to_json({
-            "status": "error",
-            "error_code": "LISTING_NOT_FOUND",
-            "message": f"Không tìm thấy tin đăng '{listing_id}'.",
-        })
+        return _error_response(
+            "LISTING_NOT_FOUND",
+            f"Không tìm thấy tin đăng '{listing_id}'.",
+        )
     if not listing["available"]:
-        return _to_json({
-            "status": "error",
-            "error_code": "LISTING_UNAVAILABLE",
-            "message": "Tin đăng hiện không còn khả dụng để đặt lịch xem.",
-        })
+        return _error_response(
+            "LISTING_UNAVAILABLE",
+            "Tin đăng hiện không còn khả dụng để đặt lịch xem.",
+        )
 
     normalized_id = listing["id"]
-    slots = VIEWING_SLOTS.get(normalized_id, {}).get(viewing_date.strip(), [])
+    normalized_date = parsed_date.isoformat()
+    slots = VIEWING_SLOTS.get(normalized_id, {}).get(normalized_date, [])
+    if not slots:
+        return _error_response(
+            "NO_AVAILABLE_SLOTS",
+            "Không còn khung giờ trống trong ngày được chọn.",
+        )
+
     return _to_json({
         "status": "success",
         "listing_id": normalized_id,
-        "viewing_date": viewing_date.strip(),
-        "available_slots": slots,
-        "message": (
-            "Đã tìm thấy các khung giờ còn trống."
-            if slots
-            else "Không còn khung giờ trống trong ngày được chọn."
-        ),
+        "viewing_date": normalized_date,
+        "available_slots": list(slots),
+        "message": "Đã tìm thấy các khung giờ còn trống.",
     })
 
 
+@_safe_tool
 def book_viewing(
     listing_id: str,
     viewing_date: str,
@@ -358,38 +433,82 @@ def book_viewing(
         ``"Nguyễn Văn A", "0900000000", confirmed=True)``
     """
     if confirmed is not True:
-        return _to_json({
-            "status": "error",
-            "error_code": "CONFIRMATION_REQUIRED",
-            "message": "Cần người dùng xác nhận căn, ngày và giờ trước khi đặt lịch.",
-        })
+        return _error_response(
+            "CONFIRMATION_REQUIRED",
+            "Cần người dùng xác nhận căn, ngày và giờ trước khi đặt lịch.",
+        )
     if not all(
         isinstance(value, str) and value.strip()
         for value in [listing_id, viewing_date, viewing_time, customer_name, phone]
     ):
-        return _to_json({
-            "status": "error",
-            "error_code": "MISSING_REQUIRED_FIELD",
-            "message": "Thông tin đặt lịch không được để trống.",
-        })
+        return _error_response(
+            "MISSING_REQUIRED_FIELD",
+            "Thông tin đặt lịch không được để trống.",
+        )
+
+    parsed_date = _parse_iso_date(viewing_date)
+    if parsed_date is None:
+        return _error_response(
+            "INVALID_DATE",
+            "Ngày xem nhà không hợp lệ; vui lòng dùng định dạng YYYY-MM-DD.",
+        )
+    if parsed_date < date.today():
+        return _error_response(
+            "DATE_IN_PAST",
+            "Ngày xem nhà không được nằm trong quá khứ.",
+        )
+    if not _is_valid_time(viewing_time):
+        return _error_response(
+            "INVALID_TIME",
+            "Giờ xem nhà không hợp lệ; vui lòng dùng định dạng HH:MM.",
+        )
+    if len(customer_name.strip()) < 2:
+        return _error_response(
+            "INVALID_CUSTOMER_NAME",
+            "Họ tên người đặt lịch phải có ít nhất 2 ký tự.",
+        )
+
+    normalized_phone = _normalize_phone(phone)
+    if normalized_phone is None:
+        return _error_response(
+            "INVALID_PHONE",
+            "Số điện thoại phải gồm 9-12 chữ số và có thể bắt đầu bằng dấu +.",
+        )
 
     listing = _find_listing(listing_id)
     if listing is None:
-        return _to_json({
-            "status": "error",
-            "error_code": "LISTING_NOT_FOUND",
-            "message": f"Không tìm thấy tin đăng '{listing_id}'.",
-        })
+        return _error_response(
+            "LISTING_NOT_FOUND",
+            f"Không tìm thấy tin đăng '{listing_id}'.",
+        )
+    if not listing["available"]:
+        return _error_response(
+            "LISTING_UNAVAILABLE",
+            "Tin đăng hiện không còn khả dụng để đặt lịch xem.",
+        )
 
-    normalized_date = viewing_date.strip()
+    normalized_date = parsed_date.isoformat()
     normalized_time = viewing_time.strip()
+
+    duplicate = any(
+        booking["listing_id"] == listing["id"]
+        and booking["viewing_date"] == normalized_date
+        and booking["viewing_time"] == normalized_time
+        and booking["status"] == "confirmed"
+        for booking in VIEWING_BOOKINGS
+    )
+    if duplicate:
+        return _error_response(
+            "DUPLICATE_BOOKING",
+            "Khung giờ này đã có lịch đặt được xác nhận.",
+        )
+
     slots = VIEWING_SLOTS.get(listing["id"], {}).get(normalized_date, [])
     if normalized_time not in slots:
-        return _to_json({
-            "status": "error",
-            "error_code": "SLOT_UNAVAILABLE",
-            "message": "Khung giờ đã được đặt hoặc không tồn tại.",
-        })
+        return _error_response(
+            "SLOT_UNAVAILABLE",
+            "Khung giờ đã được đặt hoặc không tồn tại.",
+        )
 
     booking = {
         "booking_id": f"BK{len(VIEWING_BOOKINGS) + 1:03d}",
@@ -397,11 +516,19 @@ def book_viewing(
         "viewing_date": normalized_date,
         "viewing_time": normalized_time,
         "customer_name": customer_name.strip(),
-        "phone": phone.strip(),
+        "phone": normalized_phone,
         "status": "confirmed",
     }
-    VIEWING_BOOKINGS.append(booking)
-    slots.remove(normalized_time)
+    try:
+        slots.remove(normalized_time)
+        VIEWING_BOOKINGS.append(booking)
+    except Exception:
+        if booking in VIEWING_BOOKINGS:
+            VIEWING_BOOKINGS.remove(booking)
+        if normalized_time not in slots:
+            slots.append(normalized_time)
+            slots.sort()
+        raise
 
     public_booking = dict(booking)
     public_booking["phone"] = f"{booking['phone'][:3]}***{booking['phone'][-3:]}"
@@ -413,6 +540,7 @@ def book_viewing(
 
 
 # Các tool mẫu cũ được giữ tạm thời để app.py hiện tại vẫn chạy ở Mốc 2.
+@_safe_tool
 def get_weather(location: str) -> str:
     """
     Tra cứu thời tiết hiện tại của một thành phố.
@@ -423,7 +551,13 @@ def get_weather(location: str) -> str:
     Returns:
         str: Thông tin thời tiết chi tiết
     """
-    loc_lower = location.lower()
+    if not isinstance(location, str) or not location.strip():
+        return _error_response(
+            "INVALID_LOCATION",
+            "Địa điểm tra cứu thời tiết không được để trống.",
+        )
+
+    loc_lower = location.casefold()
     if "hà nội" in loc_lower or "ha noi" in loc_lower:
         return "Thời tiết Hà Nội: 28°C, Nắng nhẹ, Độ ẩm 65%."
     elif "hồ chí minh" in loc_lower or "tp.hcm" in loc_lower or "hcm" in loc_lower:
@@ -434,6 +568,7 @@ def get_weather(location: str) -> str:
         return f"LỖI: Không tìm thấy dữ liệu thời tiết cho địa điểm '{location}'."
 
 
+@_safe_tool
 def search_flights(origin: str, destination: str) -> str:
     """
     Tra cứu chuyến bay giữa hai địa điểm.
@@ -445,6 +580,17 @@ def search_flights(origin: str, destination: str) -> str:
     Returns:
         str: Danh sách chuyến bay khả dụng và giá vé
     """
+    if not isinstance(origin, str) or not origin.strip():
+        return _error_response(
+            "INVALID_ORIGIN",
+            "Nơi đi không được để trống.",
+        )
+    if not isinstance(destination, str) or not destination.strip():
+        return _error_response(
+            "INVALID_DESTINATION",
+            "Nơi đến không được để trống.",
+        )
+
     return (
         f"Chuyến bay từ {origin} -> {destination} ngày mai:\n"
         f"1. VN123 (08:00) - Giá: 1,500,000 VNĐ (Còn vé)\n"
