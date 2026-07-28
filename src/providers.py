@@ -146,6 +146,11 @@ class MockProvider(BaseLLMProvider):
                 "Vui lòng dùng ReAct Agent để tra cứu."
             )
         if "react agent" in system_text:
+            if '"count": 0' in text or '"results": []' in text:
+                return (
+                    "Thought: Kết quả tìm kiếm không có tin phòng phù hợp.\n"
+                    "Final Answer: Không có thông tin phòng phù hợp."
+                )
             if "xác nhận đặt lịch" in text:
                 if '"booking_id"' in text:
                     return (
@@ -204,9 +209,10 @@ class MockProvider(BaseLLMProvider):
                     'Action: get_listing_details[{"listing_id":"NT001"}]'
                 )
             if any(keyword in text for keyword in ["tìm phòng", "phòng trọ", "căn hộ"]):
+                location = "Trung Quốc" if "trung quốc" in text else "Gia Lâm"
                 return (
                     "Thought: Tôi cần tìm dữ liệu phòng đang khả dụng theo khu vực và ngân sách.\n"
-                    'Action: search_rentals[{"location":"Gia Lâm",'
+                    f'Action: search_rentals[{{"location":"{location}",'
                     '"max_price":5000000,"property_type":"phòng trọ"}]'
                 )
             return (

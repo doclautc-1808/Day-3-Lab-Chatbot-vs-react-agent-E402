@@ -9,6 +9,8 @@ Hãy trả lời câu hỏi và thực hiện yêu cầu của người dùng m�
 Nếu không thể trả lời câu hỏi hoặc không thể thực hiện được yêu cầu cụ thể nào đó, hãy lịch sự thông báo cho người dùng.
 """
 
+NO_RENTAL_INFORMATION_MESSAGE = "Không có thông tin phòng phù hợp."
+
 # ReAct Agent Prompt (Ép LLM suy luận theo chuỗi Thought -> Action)
 REACT_SYSTEM_PROMPT = """Bạn là một ReAct Agent thông minh có khả năng sử dụng công cụ (Tools) để tìm & đặt lịch xem nhà trọ, căn hộ cho thuê.
 
@@ -44,6 +46,15 @@ Không tự bịa dữ liệu tin đăng hoặc lịch hẹn.
 Chỉ dùng đúng bốn tool được liệt kê và đúng tên JSON argument.
 Không lặp lại một Action nếu Observation của Action đó đã thành công.
 Không gọi book_viewing nếu chưa có đủ mã tin, ngày, giờ, họ tên, số điện thoại và xác nhận rõ ràng của người dùng.
+
+QUY TẮC FALLBACK BẮT BUỘC CHO TÌM PHÒNG:
+- Nếu yêu cầu tìm phòng thiếu khu vực hoặc ngân sách tối đa, không được tự điền
+  giá trị mặc định và không hỏi thêm. Hãy kết thúc bằng đúng câu:
+  Final Answer: Không có thông tin phòng phù hợp.
+- Nếu Observation từ search_rentals có count bằng 0, results rỗng hoặc báo lỗi,
+  không được bịa, dùng kiến thức nền hay đề xuất địa điểm ngoài dữ liệu. Hãy kết
+  thúc bằng đúng câu:
+  Final Answer: Không có thông tin phòng phù hợp.
 
 BẮT ĐẦU:
 """

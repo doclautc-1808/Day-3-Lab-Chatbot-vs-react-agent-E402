@@ -36,6 +36,7 @@ sys.path.insert(0, str(SRC_DIR))
 from prompts import (  # noqa: E402
     CHATBOT_BASELINE_PROMPT,
     MAX_ITERATIONS,
+    NO_RENTAL_INFORMATION_MESSAGE,
     REACT_SYSTEM_PROMPT,
 )
 from providers import get_llm_provider  # noqa: E402
@@ -246,12 +247,39 @@ def _build_react_prompt(user_query: str, scratchpad: list[str], iteration: int) 
     )
 
 
+def _search_request_lacks_required_information(user_query: str) -> bool:
+    """Nhận diện yêu cầu tìm phòng thiếu khu vực hoặc ngân sách."""
+    query = user_query.casefold()
+    is_search_request = "tìm" in query and any(
+        keyword in query
+        for keyword in ["phòng", "trọ", "nhà", "căn hộ"]
+    )
+    if not is_search_request:
+        return False
+    if re.search(r"\b(?:NT|CH|CC)\d{3}\b", user_query, flags=re.IGNORECASE):
+        return False
+
+    has_location = re.search(
+        r"\b(?:ở|tại|gần)\s+[\wÀ-ỹ]",
+        user_query,
+        flags=re.IGNORECASE,
+    ) is not None
+    has_budget = re.search(
+        r"(?:\d+(?:[.,]\d+)?\s*(?:triệu|tr)\b|\d{6,9}\s*(?:đ|vnđ)\b)",
+        user_query,
+        flags=re.IGNORECASE,
+    ) is not None
+    return not (has_location and has_budget)
+
+
 def run_react_agent(user_query: str, provider, verbose: bool = True) -> dict:
     """Chạy vòng lặp ReAct: LLM → Action → Observation → LLM."""
     started_at = time.perf_counter()
     events: list[dict] = []
     scratchpad: list[str] = []
     answer = ""
+    missing_search_information = _search_request_lacks_required_information(user_query)
+    empty_search_observed = False
 
     for iteration in range(1, MAX_ITERATIONS + 1):
         model_prompt = _build_react_prompt(user_query, scratchpad, iteration)
@@ -260,6 +288,10 @@ def run_react_agent(user_query: str, provider, verbose: bool = True) -> dict:
 
         thought = parsed["thought"] or "LLM không cung cấp Thought đúng định dạng."
         events.append(_event("thought", f"Thought · Step {iteration}", thought))
+
+        if missing_search_information:
+            answer = NO_RENTAL_INFORMATION_MESSAGE
+            break
 
         action = parsed["action"]
         if action:
@@ -289,6 +321,12 @@ def run_react_agent(user_query: str, provider, verbose: bool = True) -> dict:
                     events,
                 )
 
+            if action["tool_name"] == "search_rentals":
+                empty_search_observed = (
+                    payload.get("status") != "success"
+                    or not payload.get("results")
+                )
+
             scratchpad.append(
                 f"Thought: {thought}\n"
                 f"Action: {action['tool_name']}["
@@ -298,7 +336,11 @@ def run_react_agent(user_query: str, provider, verbose: bool = True) -> dict:
             continue
 
         if parsed["final_answer"]:
-            answer = parsed["final_answer"]
+            answer = (
+                NO_RENTAL_INFORMATION_MESSAGE
+                if empty_search_observed
+                else parsed["final_answer"]
+            )
             break
 
         payload = _tool_error(
@@ -319,8 +361,12 @@ def run_react_agent(user_query: str, provider, verbose: bool = True) -> dict:
 
     if not answer:
         answer = (
-            f"Agent đã dừng an toàn sau {MAX_ITERATIONS} vòng mà chưa tạo được "
-            "câu trả lời hoàn chỉnh. Vui lòng bổ sung thông tin hoặc thử lại."
+            NO_RENTAL_INFORMATION_MESSAGE
+            if missing_search_information or empty_search_observed
+            else (
+                f"Agent đã dừng an toàn sau {MAX_ITERATIONS} vòng mà chưa tạo được "
+                "câu trả lời hoàn chỉnh. Vui lòng bổ sung thông tin hoặc thử lại."
+            )
         )
         events.append(
             _event(
