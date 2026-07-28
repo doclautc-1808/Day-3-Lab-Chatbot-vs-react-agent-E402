@@ -33,7 +33,11 @@ TRACE_DIR = PROJECT_ROOT / "data"
 TRACE_FILE = TRACE_DIR / "traces.jsonl"
 sys.path.insert(0, str(SRC_DIR))
 
-from prompts import CHATBOT_BASELINE_PROMPT, REACT_SYSTEM_PROMPT  # noqa: E402
+from prompts import (  # noqa: E402
+    CHATBOT_BASELINE_PROMPT,
+    MAX_ITERATIONS,
+    REACT_SYSTEM_PROMPT,
+)
 from providers import get_llm_provider  # noqa: E402
 from tools import AVAILABLE_TOOLS  # noqa: E402
 
@@ -107,70 +111,6 @@ def run_baseline_chatbot(user_query: str, provider, verbose: bool = True) -> dic
     return result
 
 
-def _extract_listing_id(query: str) -> str | None:
-    match = re.search(r"\b(?:NT|CH|CC)\d{3}\b", query, flags=re.IGNORECASE)
-    return match.group(0).upper() if match else None
-
-
-def _extract_date(query: str) -> str | None:
-    match = re.search(r"\b20\d{2}-\d{2}-\d{2}\b", query)
-    return match.group(0) if match else None
-
-
-def _extract_time(query: str) -> str | None:
-    match = re.search(r"\b(?:[01]\d|2[0-3]):[0-5]\d\b", query)
-    return match.group(0) if match else None
-
-
-def _extract_phone(query: str) -> str | None:
-    match = re.search(r"\b0\d{8,10}\b", query)
-    return match.group(0) if match else None
-
-
-def _extract_customer_name(query: str) -> str | None:
-    match = re.search(
-        r"(?:họ tên|tên)\s*(?:là|:)?\s*([^,\n]+?)(?=\s*(?:,|sđt|số điện thoại|0\d{8,10}|$))",
-        query,
-        flags=re.IGNORECASE,
-    )
-    return match.group(1).strip() if match else None
-
-
-def _extract_location(query: str) -> str | None:
-    known_locations = ["Gia Lâm", "Cầu Giấy", "Đa Tốn", "Kiêu Kỵ", "Hà Nội"]
-    folded_query = query.casefold()
-    return next(
-        (location for location in known_locations if location.casefold() in folded_query),
-        None,
-    )
-
-
-def _extract_max_price(query: str) -> int | None:
-    million_match = re.search(
-        r"(?:dưới|tối đa|không quá|khoảng)?\s*(\d+(?:[.,]\d+)?)\s*(?:triệu|tr)\b",
-        query,
-        flags=re.IGNORECASE,
-    )
-    if million_match:
-        value = float(million_match.group(1).replace(",", "."))
-        return int(value * 1_000_000)
-
-    raw_match = re.search(
-        r"(?:dưới|tối đa|không quá)\s*(\d{6,9})\s*(?:đ|vnđ)?",
-        query,
-        flags=re.IGNORECASE,
-    )
-    return int(raw_match.group(1)) if raw_match else None
-
-
-def _extract_property_type(query: str) -> str:
-    folded_query = query.casefold()
-    for property_type in ["căn hộ studio", "căn hộ mini", "phòng trọ"]:
-        if property_type in folded_query:
-            return property_type
-    return ""
-
-
 def _parse_tool_output(raw_output: str) -> dict:
     try:
         return json.loads(raw_output)
@@ -182,48 +122,30 @@ def _parse_tool_output(raw_output: str) -> dict:
         }
 
 
-def _format_money(value: int) -> str:
-    return f"{value:,}".replace(",", ".") + " VNĐ/tháng"
+def _redact_arguments(arguments: dict) -> dict:
+    """Che dữ liệu nhạy cảm trước khi đưa Action vào trace công khai."""
+    safe_arguments = dict(arguments)
+    if "phone" in safe_arguments and safe_arguments["phone"]:
+        phone = str(safe_arguments["phone"])
+        safe_arguments["phone"] = f"{phone[:3]}***{phone[-3:]}"
+    return safe_arguments
 
 
-def _format_search_answer(payload: dict) -> str:
-    results = payload.get("results", [])
-    if not results:
-        return payload.get("message", "Không tìm thấy nhà phù hợp.")
-
-    lines = [f"Tìm thấy {len(results)} lựa chọn phù hợp:"]
-    for listing in results:
-        verification = "đã xác minh" if listing["verified"] else "chưa xác minh"
-        lines.append(
-            f"• {listing['id']} — {listing['title']}, "
-            f"{listing['area_m2']} m², {_format_money(listing['price'])}, {verification}."
-        )
-    lines.append("Bạn có thể nhập mã tin để xem chi tiết hoặc kiểm tra lịch xem nhà.")
-    return "\n".join(lines)
-
-
-def _format_detail_answer(payload: dict) -> str:
-    if payload.get("status") != "success":
-        return payload.get("message", "Không thể lấy chi tiết tin đăng.")
-    listing = payload["listing"]
-    amenities = ", ".join(listing["amenities"])
-    verification = "Đã xác minh" if listing["verified"] else "Chưa xác minh"
-    return (
-        f"{listing['id']} — {listing['title']}\n"
-        f"Địa chỉ: {listing['ward']}, {listing['district']}, {listing['city']}.\n"
-        f"Giá: {_format_money(listing['price'])}; diện tích: {listing['area_m2']} m²; "
-        f"nội thất: {listing['furnished']}.\n"
-        f"Tiện nghi: {amenities}. Trạng thái: {verification}."
-    )
+def _tool_error(error_code: str, message: str) -> dict:
+    return {
+        "status": "error",
+        "error_code": error_code,
+        "message": message,
+    }
 
 
 def _run_tool(tool_name: str, arguments: dict, events: list[dict]) -> dict:
-    """Gọi tool đã đăng ký và ghi Action/Observation vào trace."""
-    safe_arguments = dict(arguments)
-    if "phone" in safe_arguments and safe_arguments["phone"]:
-        phone = safe_arguments["phone"]
-        safe_arguments["phone"] = f"{phone[:3]}***{phone[-3:]}"
-
+    """Xác thực, gọi tool và ghi cặp Action/Observation vào trace."""
+    safe_arguments = (
+        _redact_arguments(arguments)
+        if isinstance(arguments, dict)
+        else {"raw_arguments": str(arguments)}
+    )
     events.append(
         _event(
             "action",
@@ -231,10 +153,35 @@ def _run_tool(tool_name: str, arguments: dict, events: list[dict]) -> dict:
             json.dumps(safe_arguments, ensure_ascii=False),
         )
     )
-    # Các tool booking dùng dữ liệu in-memory dùng chung giữa các HTTP thread.
-    with TOOL_LOCK:
-        raw_output = AVAILABLE_TOOLS[tool_name](**arguments)
-    payload = _parse_tool_output(raw_output)
+
+    if tool_name not in AVAILABLE_TOOLS:
+        payload = _tool_error(
+            "UNKNOWN_TOOL",
+            f"Tool '{tool_name}' không tồn tại. Chỉ được dùng: "
+            + ", ".join(AVAILABLE_TOOLS),
+        )
+    elif not isinstance(arguments, dict):
+        payload = _tool_error(
+            "INVALID_ARGUMENTS",
+            "Tham số Action phải là một JSON object.",
+        )
+    else:
+        try:
+            # Tool booking dùng dữ liệu in-memory chung giữa các HTTP thread.
+            with TOOL_LOCK:
+                raw_output = AVAILABLE_TOOLS[tool_name](**arguments)
+            payload = _parse_tool_output(raw_output)
+        except TypeError as error:
+            payload = _tool_error(
+                "INVALID_ARGUMENTS",
+                f"Tham số không đúng tool contract: {error}",
+            )
+        except Exception:
+            payload = _tool_error(
+                "TOOL_EXECUTION_ERROR",
+                "Tool gặp lỗi khi thực thi. Agent cần thử phương án an toàn khác.",
+            )
+
     events.append(
         _event(
             "observation",
@@ -245,157 +192,143 @@ def _run_tool(tool_name: str, arguments: dict, events: list[dict]) -> dict:
     return payload
 
 
+def _parse_react_response(response: str) -> dict:
+    """Tách Thought, Action hoặc Final Answer từ một phản hồi của LLM."""
+    cleaned = str(response).strip().strip("`").strip()
+    thought_match = re.search(
+        r"(?ims)^\s*Thought\s*:\s*(.+?)(?=^\s*(?:Action|Final Answer)\s*:|\Z)",
+        cleaned,
+    )
+    action_match = re.search(
+        r"(?ims)^\s*Action\s*:\s*([A-Za-z_]\w*)\s*\[(.*)\]\s*$",
+        cleaned,
+    )
+    final_match = re.search(
+        r"(?ims)^\s*Final Answer\s*:\s*(.+)\Z",
+        cleaned,
+    )
+
+    parsed = {
+        "thought": thought_match.group(1).strip() if thought_match else "",
+        "action": None,
+        "final_answer": final_match.group(1).strip() if final_match else "",
+        "raw": cleaned,
+    }
+    if not action_match:
+        return parsed
+
+    tool_name = action_match.group(1)
+    raw_arguments = action_match.group(2).strip()
+    try:
+        arguments = json.loads(raw_arguments)
+        argument_error = "" if isinstance(arguments, dict) else "Tham số phải là JSON object."
+    except json.JSONDecodeError as error:
+        arguments = {}
+        argument_error = f"JSON không hợp lệ: {error.msg}."
+
+    parsed["action"] = {
+        "tool_name": tool_name,
+        "arguments": arguments,
+        "argument_error": argument_error,
+        "raw_arguments": raw_arguments,
+    }
+    return parsed
+
+
+def _build_react_prompt(user_query: str, scratchpad: list[str], iteration: int) -> str:
+    history = "\n\n".join(scratchpad) if scratchpad else "(chưa có bước nào)"
+    return (
+        f"USER QUESTION:\n{user_query}\n\n"
+        f"SCRATCHPAD:\n{history}\n\n"
+        f"ITERATION: {iteration}/{MAX_ITERATIONS}\n"
+        "Hãy tạo đúng MỘT bước tiếp theo. Nếu cần dữ liệu, trả Thought và Action "
+        "rồi dừng. Nếu đã đủ dữ liệu, trả Thought và Final Answer."
+    )
+
+
 def run_react_agent(user_query: str, provider, verbose: bool = True) -> dict:
-    """Chạy ReAct Agent cho đề tài tìm và đặt lịch xem nhà."""
+    """Chạy vòng lặp ReAct: LLM → Action → Observation → LLM."""
     started_at = time.perf_counter()
     events: list[dict] = []
-    query_lower = user_query.casefold()
-    listing_id = _extract_listing_id(user_query)
-    viewing_date = _extract_date(user_query)
+    scratchpad: list[str] = []
+    answer = ""
 
-    is_booking = "đặt lịch" in query_lower or "xác nhận lịch" in query_lower
-    wants_slots = any(word in query_lower for word in ["lịch trống", "khung giờ", "giờ xem"])
-    wants_details = any(
-        word in query_lower for word in ["chi tiết", "tiện nghi", "nội thất", "diện tích"]
-    )
-    wants_search = any(
-        word in query_lower
-        for word in ["tìm phòng", "tìm nhà", "tìm căn hộ", "phòng trọ", "căn hộ"]
-    )
+    for iteration in range(1, MAX_ITERATIONS + 1):
+        model_prompt = _build_react_prompt(user_query, scratchpad, iteration)
+        response = provider.generate(model_prompt, system_prompt=REACT_SYSTEM_PROMPT)
+        parsed = _parse_react_response(response)
 
-    if is_booking:
-        viewing_time = _extract_time(user_query)
-        phone = _extract_phone(user_query)
-        customer_name = _extract_customer_name(user_query)
-        confirmed = any(
-            phrase in query_lower
-            for phrase in ["xác nhận", "tôi đồng ý", "đồng ý đặt", "chốt lịch"]
-        )
-        missing = [
-            label
-            for value, label in [
-                (listing_id, "mã tin"),
-                (viewing_date, "ngày YYYY-MM-DD"),
-                (viewing_time, "giờ HH:MM"),
-                (customer_name, "họ tên"),
-                (phone, "số điện thoại"),
-            ]
-            if not value
-        ]
-        if not confirmed:
-            missing.append("lời xác nhận rõ ràng")
+        thought = parsed["thought"] or "LLM không cung cấp Thought đúng định dạng."
+        events.append(_event("thought", f"Thought · Step {iteration}", thought))
 
-        events.append(
-            _event(
-                "thought",
-                "Decision",
-                "Kiểm tra đủ thông tin và sự xác nhận trước thao tác có side effect.",
-            )
-        )
-        if missing:
-            answer = "Chưa thể đặt lịch. Vui lòng bổ sung: " + ", ".join(missing) + "."
-        else:
-            payload = _run_tool(
-                "book_viewing",
-                {
-                    "listing_id": listing_id,
-                    "viewing_date": viewing_date,
-                    "viewing_time": viewing_time,
-                    "customer_name": customer_name,
-                    "phone": phone,
-                    "confirmed": True,
-                },
-                events,
-            )
-            answer = payload.get("message", "Không thể hoàn tất đặt lịch.")
-            if payload.get("status") == "success":
-                booking = payload["booking"]
-                answer += (
-                    f" Mã lịch: {booking['booking_id']}; căn {booking['listing_id']}; "
-                    f"{booking['viewing_date']} lúc {booking['viewing_time']}."
+        action = parsed["action"]
+        if action:
+            if action["argument_error"]:
+                payload = _tool_error(
+                    "ACTION_PARSE_ERROR",
+                    action["argument_error"],
+                )
+                events.append(
+                    _event(
+                        "action",
+                        f"Action · {action['tool_name']}",
+                        action["raw_arguments"],
+                    )
+                )
+                events.append(
+                    _event(
+                        "observation",
+                        "Observation",
+                        json.dumps(payload, ensure_ascii=False, indent=2),
+                    )
+                )
+            else:
+                payload = _run_tool(
+                    action["tool_name"],
+                    action["arguments"],
+                    events,
                 )
 
-    elif wants_slots or (listing_id and viewing_date):
+            scratchpad.append(
+                f"Thought: {thought}\n"
+                f"Action: {action['tool_name']}["
+                f"{json.dumps(action['arguments'], ensure_ascii=False)}]\n"
+                f"Observation: {json.dumps(payload, ensure_ascii=False)}"
+            )
+            continue
+
+        if parsed["final_answer"]:
+            answer = parsed["final_answer"]
+            break
+
+        payload = _tool_error(
+            "INVALID_REACT_FORMAT",
+            "Phản hồi phải chứa Action hoặc Final Answer đúng định dạng.",
+        )
         events.append(
             _event(
-                "thought",
-                "Decision",
-                "Cần kiểm tra lịch của đúng tin đăng và ngày người dùng yêu cầu.",
+                "observation",
+                "Observation · Format Guardrail",
+                json.dumps(payload, ensure_ascii=False, indent=2),
             )
         )
-        if not listing_id or not viewing_date:
-            answer = "Vui lòng cung cấp mã tin và ngày xem theo định dạng YYYY-MM-DD."
-        else:
-            payload = _run_tool(
-                "get_available_slots",
-                {"listing_id": listing_id, "viewing_date": viewing_date},
-                events,
-            )
-            slots = payload.get("available_slots", [])
-            answer = (
-                f"Các giờ còn trống của {listing_id} ngày {viewing_date}: "
-                + ", ".join(slots)
-                + "."
-                if slots
-                else payload.get("message", "Không có lịch trống.")
-            )
+        scratchpad.append(
+            f"Thought: {thought}\n"
+            f"Observation: {json.dumps(payload, ensure_ascii=False)}"
+        )
 
-    elif listing_id and wants_details:
+    if not answer:
+        answer = (
+            f"Agent đã dừng an toàn sau {MAX_ITERATIONS} vòng mà chưa tạo được "
+            "câu trả lời hoàn chỉnh. Vui lòng bổ sung thông tin hoặc thử lại."
+        )
         events.append(
             _event(
-                "thought",
-                "Decision",
-                "Người dùng đã chọn một mã tin và cần dữ liệu chi tiết.",
+                "guardrail",
+                "Guardrail",
+                f"Đã đạt MAX_ITERATIONS={MAX_ITERATIONS}; vòng lặp bị ngắt an toàn.",
             )
         )
-        payload = _run_tool(
-            "get_listing_details",
-            {"listing_id": listing_id},
-            events,
-        )
-        answer = _format_detail_answer(payload)
-
-    elif wants_search:
-        location = _extract_location(user_query)
-        max_price = _extract_max_price(user_query)
-        property_type = _extract_property_type(user_query)
-        events.append(
-            _event(
-                "thought",
-                "Decision",
-                "Cần lấy khu vực và ngân sách trước khi tìm dữ liệu nhà đang khả dụng.",
-            )
-        )
-        missing = []
-        if not location:
-            missing.append("khu vực")
-        if not max_price:
-            missing.append("ngân sách tối đa")
-
-        if missing:
-            answer = "Để tìm chính xác, vui lòng cung cấp: " + " và ".join(missing) + "."
-        else:
-            payload = _run_tool(
-                "search_rentals",
-                {
-                    "location": location,
-                    "max_price": max_price,
-                    "property_type": property_type,
-                },
-                events,
-            )
-            answer = _format_search_answer(payload)
-
-    else:
-        events.append(
-            _event(
-                "thought",
-                "Decision",
-                "Yêu cầu không cần dữ liệu nhà hoặc lịch hẹn; trả lời trực tiếp bằng LLM.",
-            )
-        )
-        answer = provider.generate(user_query, system_prompt=REACT_SYSTEM_PROMPT)
-        answer = str(answer).strip() or "Agent không tạo được phản hồi."
 
     events.append(_event("final", "Final Answer", answer))
     result = _finish_result("react", answer, events, started_at)

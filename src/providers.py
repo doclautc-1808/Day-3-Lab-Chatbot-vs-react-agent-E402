@@ -145,6 +145,75 @@ class MockProvider(BaseLLMProvider):
                 "tôi không được truy cập dữ liệu tin đăng hoặc lịch xem thực tế. "
                 "Vui lòng dùng ReAct Agent để tra cứu."
             )
+        if "react agent" in system_text:
+            if "xác nhận đặt lịch" in text:
+                if '"booking_id"' in text:
+                    return (
+                        "Thought: Observation xác nhận booking đã được tạo thành công.\n"
+                        "Final Answer: Đã đặt lịch xem nhà thành công theo thông tin đã xác nhận."
+                    )
+                if '"available_slots"' in text:
+                    return (
+                        "Thought: Khung giờ 14:00 còn trống và người dùng đã xác nhận, "
+                        "tôi có thể tạo booking.\n"
+                        'Action: book_viewing[{"listing_id":"NT001",'
+                        '"viewing_date":"2026-07-30","viewing_time":"14:00",'
+                        '"customer_name":"Nguyễn Văn A","phone":"0900000000",'
+                        '"confirmed":true}]'
+                    )
+                return (
+                    "Thought: Trước khi đặt lịch, tôi cần kiểm tra khung giờ người dùng "
+                    "chọn còn trống.\n"
+                    'Action: get_available_slots[{"listing_id":"NT001",'
+                    '"viewing_date":"2026-07-30"}]'
+                )
+
+            if '"listing":' in text:
+                return (
+                    "Thought: Tôi đã có đầy đủ dữ liệu chi tiết từ tool.\n"
+                    "Final Answer: NT001 là phòng trọ gần VinUni, diện tích 25 m², "
+                    "giá 3.500.000 VNĐ/tháng, đã xác minh và đang còn khả dụng."
+                )
+            if '"results":' in text:
+                if "chi tiết" in text:
+                    return (
+                        "Thought: Kết quả tìm kiếm cho thấy NT001 phù hợp và rẻ nhất; "
+                        "tôi cần lấy chi tiết tin này.\n"
+                        'Action: get_listing_details[{"listing_id":"NT001"}]'
+                    )
+                return (
+                    "Thought: Observation đã cung cấp danh sách phù hợp.\n"
+                    "Final Answer: Tìm thấy NT001 — Phòng trọ gần VinUni, 25 m², "
+                    "giá 3.500.000 VNĐ/tháng và đã xác minh."
+                )
+            if "khung giờ" in text or "giờ xem" in text:
+                if '"available_slots"' in text:
+                    return (
+                        "Thought: Tôi đã có lịch trống chính xác từ tool.\n"
+                        "Final Answer: NT001 còn các khung giờ 09:00, 14:00 và 16:00 "
+                        "ngày 2026-07-30."
+                    )
+                return (
+                    "Thought: Tôi cần kiểm tra lịch trống của tin đăng theo ngày yêu cầu.\n"
+                    'Action: get_available_slots[{"listing_id":"NT001",'
+                    '"viewing_date":"2026-07-30"}]'
+                )
+            if "chi tiết" in text and "nt001" in text:
+                return (
+                    "Thought: Tôi cần dữ liệu chi tiết của mã tin NT001.\n"
+                    'Action: get_listing_details[{"listing_id":"NT001"}]'
+                )
+            if any(keyword in text for keyword in ["tìm phòng", "phòng trọ", "căn hộ"]):
+                return (
+                    "Thought: Tôi cần tìm dữ liệu phòng đang khả dụng theo khu vực và ngân sách.\n"
+                    'Action: search_rentals[{"location":"Gia Lâm",'
+                    '"max_price":5000000,"property_type":"phòng trọ"}]'
+                )
+            return (
+                "Thought: Yêu cầu này không cần gọi tool.\n"
+                "Final Answer: Tôi có thể hỗ trợ tìm và đặt lịch xem nhà khi bạn "
+                "cung cấp khu vực, ngân sách hoặc mã tin."
+            )
         if "thời tiết" in text and "hà nội" in text:
             return "Thought: Cần tra cứu thời tiết Hà Nội.\nAction: get_weather['Hà Nội']"
         return "🤖 [Mock Provider]: Phản hồi giả lập offline cho bài test."

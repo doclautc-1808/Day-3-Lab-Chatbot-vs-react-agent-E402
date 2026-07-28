@@ -61,3 +61,108 @@ curl --silent --show-error --fail \
 - **3/5 câu xuất hiện ảo giác rõ ràng** (test #3, #4 và #5).
 - Nghiêm trọng nhất là **ảo giác hành động ở test #4**: Chatbot báo đặt lịch thành công dù không tạo booking.
 - Baseline phù hợp để tư vấn tiêu chí thuê nhà hoặc giải đáp kiến thức chung. Các yêu cầu tìm tin, kiểm tra trạng thái/lịch trống và đặt lịch phải được chuyển sang **ReAct Agent**.
+
+---
+
+## 🧠 3. TRACE VÒNG LẶP REACT AGENT
+
+### 3.1. Ca kiểm thử multi-step
+
+- **Câu hỏi:** *“Tìm phòng trọ ở Gia Lâm dưới 5 triệu, sau đó xem chi tiết căn phù hợp rẻ nhất.”*
+- **Cách gọi:** `POST /api/run` với mode `react`
+- **Provider:** `OpenRouterProvider`
+- **Model thực tế:** `google/gemini-2.5-flash`
+- **Trace ID:** `4ba2145bdee24838a3330aaa3fbb1fd2`
+- **Số vòng lặp:** `3/3`
+- **Thời gian:** `6364.81 ms`
+- **Kết quả:** ✅ Hoàn thành; gọi đúng 2 tool và không kích hoạt guardrail.
+
+### 3.2. Chuỗi Thought → Action → Observation
+
+```text
+Thought 1:
+Tôi cần tìm các phòng trọ ở Gia Lâm với giá dưới 5 triệu đồng.
+
+Action 1:
+search_rentals[
+  {
+    "location": "Gia Lâm",
+    "max_price": 5000000,
+    "property_type": "phòng trọ"
+  }
+]
+
+Observation 1:
+{
+  "status": "success",
+  "count": 1,
+  "results": [
+    {
+      "id": "NT001",
+      "title": "Phòng trọ gần VinUni",
+      "district": "Gia Lâm",
+      "property_type": "phòng trọ",
+      "price": 3500000,
+      "area_m2": 25,
+      "verified": true
+    }
+  ],
+  "message": "Đã tìm thấy nhà phù hợp."
+}
+
+Thought 2:
+Tôi đã tìm thấy một phòng trọ ở Gia Lâm với giá 3.5 triệu đồng.
+Người dùng muốn xem chi tiết căn phù hợp rẻ nhất, và căn NT001 là
+căn duy nhất và rẻ nhất trong kết quả tìm kiếm. Tôi cần lấy thông
+tin chi tiết của căn NT001.
+
+Action 2:
+get_listing_details[
+  {
+    "listing_id": "NT001"
+  }
+]
+
+Observation 2:
+{
+  "status": "success",
+  "listing": {
+    "id": "NT001",
+    "title": "Phòng trọ gần VinUni",
+    "city": "Hà Nội",
+    "district": "Gia Lâm",
+    "ward": "Đa Tốn",
+    "property_type": "phòng trọ",
+    "price": 3500000,
+    "area_m2": 25,
+    "furnished": "cơ bản",
+    "amenities": [
+      "điều hòa",
+      "wifi",
+      "máy giặt chung",
+      "chỗ để xe"
+    ],
+    "available": true,
+    "verified": true
+  }
+}
+
+Thought 3:
+Tôi đã tìm thấy một phòng trọ ở Gia Lâm dưới 5 triệu và đã lấy
+thông tin chi tiết của căn phòng đó. Đây chính là căn phù hợp rẻ
+nhất trong kết quả tìm kiếm. Tôi đã có đủ thông tin để trả lời
+người dùng.
+
+Final Answer (chuẩn hóa xuống dòng, giữ nguyên nội dung):
+Tôi đã tìm thấy một phòng trọ ở Gia Lâm phù hợp với yêu cầu:
+NT001 — Phòng trọ gần VinUni, Đa Tốn, Gia Lâm, Hà Nội; giá
+3.500.000 VNĐ/tháng; diện tích 25 m²; nội thất cơ bản; có điều hòa,
+wifi, máy giặt chung và chỗ để xe; đang còn trống và đã xác minh.
+```
+
+### 3.3. Nhận xét trace
+
+- Agent không chọn trước `NT001`; mã tin chỉ được chọn sau khi đọc kết quả từ `search_rentals`.
+- Kết quả của Action 1 quyết định Action 2, thể hiện đúng khả năng **Dynamic Decision**.
+- Final Answer được grounding từ hai Observation, không tự tạo giá, tiện nghi hoặc trạng thái phòng.
+- Agent dừng ở vòng 3 bằng `Final Answer`, không gọi lặp tool và không chạm giới hạn guardrail.
