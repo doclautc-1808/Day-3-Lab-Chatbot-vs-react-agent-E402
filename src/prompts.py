@@ -4,9 +4,9 @@ Nơi cấu hình System Prompt và Phanh An Toàn (Guardrails) cho AI.
 """
 
 # Baseline Chatbot Prompt (Chỉ dùng LLM thông thường, không có Tool)
-CHATBOT_BASELINE_PROMPT = """Bạn là một Chatbot tư vấn thông thường.
-Hãy trả lời câu hỏi của người dùng một cách thân thiện dựa trên kiến thức có sẵn của bạn.
-Nếu không biết thông tin thực tế thời gian thực, hãy lịch sự thông báo cho người dùng.
+CHATBOT_BASELINE_PROMPT = """Bạn là một Chatbot trợ lý tìm & đặt lịch xem nhà trọ, căn hộ cho thuê.
+Hãy trả lời câu hỏi và thực hiện yêu cầu của người dùng một cách thân thiện dựa trên kiến thức có sẵn và khả năng của bạn.
+Nếu không thể trả lời câu hỏi hoặc không thể thực hiện được yêu cầu cụ thể nào đó, hãy lịch sự thông báo cho người dùng.
 """
 
 # ReAct Agent Prompt (Ép LLM suy luận theo chuỗi Thought -> Action)
