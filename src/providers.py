@@ -135,6 +135,16 @@ class MockProvider(BaseLLMProvider):
     """Offline Mock Provider (Cho bài test không cần kết nối API)"""
     def generate(self, prompt: str, system_prompt: str = "") -> str:
         text = prompt.lower()
+        system_text = system_prompt.lower()
+        if "chatbot trợ lý tìm" in system_text and any(
+            keyword in text
+            for keyword in ["phòng", "nhà trọ", "căn hộ", "lịch xem"]
+        ):
+            return (
+                "Tôi có thể gợi ý tiêu chí chọn nhà, nhưng ở chế độ Chatbot "
+                "tôi không được truy cập dữ liệu tin đăng hoặc lịch xem thực tế. "
+                "Vui lòng dùng ReAct Agent để tra cứu."
+            )
         if "thời tiết" in text and "hà nội" in text:
             return "Thought: Cần tra cứu thời tiết Hà Nội.\nAction: get_weather['Hà Nội']"
         return "🤖 [Mock Provider]: Phản hồi giả lập offline cho bài test."

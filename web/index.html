@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="So sánh Baseline Chatbot và ReAct Agent, đồng thời tra cứu trace.">
+    <title>Agent Trace Explorer</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Agent Trace Explorer - Trang chủ">
+        <span class="brand-mark" aria-hidden="true">AT</span>
+        <span>
+          <strong>Agent Trace Explorer</strong>
+          <small>VinUni · Lab 3</small>
+        </span>
+      </a>
+      <nav aria-label="Điều hướng chính">
+        <a href="/design-decisions.html">Design decisions</a>
+        <span class="server-status" id="serverStatus">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>Đang kết nối</span>
+        </span>
+      </nav>
+    </header>
+
+    <main class="page-shell">
+      <section class="hero" aria-labelledby="pageTitle">
+        <p class="eyebrow">Đề tài 10 · Trợ lý tìm và đặt lịch xem nhà</p>
+        <h1 id="pageTitle">Một câu hỏi, hai cách giải quyết.</h1>
+        <p>
+          Chạy Baseline Chatbot, ReAct Agent hoặc đặt hai kết quả cạnh nhau.
+          Mọi lần chạy đều được lưu để bạn xem lại trace.
+        </p>
+      </section>
+
+      <div class="workspace">
+        <div class="main-column">
+          <section class="card composer" aria-labelledby="composerTitle">
+            <div class="section-heading">
+              <div>
+                <p class="section-kicker">Playground</p>
+                <h2 id="composerTitle">Nhập yêu cầu</h2>
+              </div>
+              <fieldset class="mode-picker">
+                <legend class="sr-only">Chọn chế độ chạy</legend>
+                <label>
+                  <input type="radio" name="mode" value="baseline">
+                  <span>Baseline</span>
+                </label>
+                <label>
+                  <input type="radio" name="mode" value="react">
+                  <span>ReAct</span>
+                </label>
+                <label>
+                  <input type="radio" name="mode" value="compare" checked>
+                  <span>So sánh</span>
+                </label>
+              </fieldset>
+            </div>
+
+            <form id="queryForm">
+              <label for="queryInput">Câu hỏi hoặc yêu cầu</label>
+              <textarea
+                id="queryInput"
+                name="query"
+                rows="4"
+                maxlength="2000"
+                required
+              >Tìm phòng trọ ở Gia Lâm dưới 5 triệu mỗi tháng.</textarea>
+              <div class="sample-row" aria-label="Câu hỏi mẫu">
+                <span>Thử nhanh:</span>
+                <button type="button" class="sample-chip" data-query="Tìm phòng trọ ở Gia Lâm dưới 5 triệu mỗi tháng.">Tìm phòng</button>
+                <button type="button" class="sample-chip" data-query="Cho tôi xem chi tiết và tiện nghi của NT001.">Xem chi tiết</button>
+                <button type="button" class="sample-chip" data-query="NT001 còn khung giờ nào ngày 2026-07-30?">Kiểm tra lịch</button>
+              </div>
+              <div class="form-footer">
+                <p id="formStatus" class="form-status" role="status" aria-live="polite">
+                  Sẵn sàng chạy.
+                </p>
+                <button class="primary-button" id="runButton" type="submit">
+                  <span>Chạy và tạo trace</span>
+                  <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section id="resultSection" class="results-section" aria-labelledby="resultTitle" hidden>
+            <div class="section-heading result-heading">
+              <div>
+                <p class="section-kicker">Kết quả mới nhất</p>
+                <h2 id="resultTitle">Phản hồi và trace</h2>
+              </div>
+              <p id="resultMeta" class="result-meta"></p>
+            </div>
+            <div id="resultGrid" class="result-grid"></div>
+          </section>
+
+          <section id="emptyState" class="card empty-state">
+            <div class="empty-icon" aria-hidden="true">↯</div>
+            <h2>Trace sẽ xuất hiện tại đây</h2>
+            <p>Chọn mode, nhập câu hỏi và nhấn “Chạy và tạo trace”.</p>
+          </section>
+        </div>
+
+        <aside class="card history-panel" aria-labelledby="historyTitle">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Đã lưu</p>
+              <h2 id="historyTitle">Lịch sử trace</h2>
+            </div>
+            <button class="icon-button" id="refreshHistory" type="button" aria-label="Tải lại lịch sử" title="Tải lại lịch sử">↻</button>
+          </div>
+          <div id="historyList" class="history-list">
+            <p class="muted">Đang tải lịch sử…</p>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <footer>
+      <p>Agent Trace Explorer · Dữ liệu demo được lưu cục bộ trong workspace.</p>
+    </footer>
+  </body>
+</html>

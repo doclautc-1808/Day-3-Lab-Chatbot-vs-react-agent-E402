@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Các quyết định thiết kế do Codex tự chọn trong quá trình xây Agent Trace Explorer.">
+    <title>Design Decisions · Agent Trace Explorer</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Agent Trace Explorer - Trang chủ">
+        <span class="brand-mark" aria-hidden="true">AT</span>
+        <span>
+          <strong>Agent Trace Explorer</strong>
+          <small>VinUni · Lab 3</small>
+        </span>
+      </a>
+      <nav aria-label="Điều hướng chính">
+        <a href="/">Mở playground</a>
+      </nav>
+    </header>
+
+    <main class="document-shell">
+      <section class="document-hero">
+        <p class="eyebrow">Decision log · 28/07/2026</p>
+        <h1>Những điều đã được tự quyết định.</h1>
+        <p>
+          Trang này ghi lại các lựa chọn thiết kế không nằm trong ba câu hỏi
+          follow-up, giúp nhóm dễ dàng rà soát hoặc thay đổi về sau.
+        </p>
+      </section>
+
+      <section class="decision-list" aria-label="Danh sách quyết định thiết kế">
+        <article class="card decision">
+          <h2>1. Backend không dùng framework</h2>
+          <p>
+            Giao diện dùng HTML/CSS/JS thuần như yêu cầu. Để trình duyệt có thể
+            gọi hàm Python, <code>app.py</code> cung cấp HTTP API bằng
+            <code>ThreadingHTTPServer</code> trong thư viện chuẩn; không thêm
+            Flask hoặc FastAPI.
+          </p>
+        </article>
+
+        <article class="card decision">
+          <h2>2. Cách khởi động và địa chỉ mặc định</h2>
+          <p>
+            Lệnh <code>python src/app.py</code> mở web tại
+            <code>http://127.0.0.1:8000</code>. Chế độ terminal cũ được giữ qua
+            <code>python src/app.py --demo</code>; host và port có thể đổi bằng
+            tham số dòng lệnh.
+          </p>
+        </article>
+
+        <article class="card decision">
+          <h2>3. Trace “trực tiếp” theo từng lần chạy</h2>
+          <p>
+            UI hiển thị trace ngay sau khi API hoàn tất một câu hỏi. Phiên bản
+            cơ bản chưa stream từng event bằng WebSocket/SSE, vì luồng demo
+            ngắn và ưu tiên ít phụ thuộc.
+          </p>
+        </article>
+
+        <article class="card decision">
+          <h2>4. Định dạng và vị trí lưu trace</h2>
+          <p>
+            Mỗi lần chạy được append thành một dòng JSON trong
+            <code>data/traces.jsonl</code>. JSONL dễ đọc, không cần database và
+            một dòng hỏng không làm mất toàn bộ lịch sử. UI tải tối đa 50 trace;
+            API giới hạn tối đa 100.
+          </p>
+        </article>
+
+        <article class="card decision">
+          <h2>5. Một record cho chế độ so sánh</h2>
+          <p>
+            Khi chọn “So sánh”, Baseline và ReAct dùng cùng câu hỏi và nằm trong
+            một trace record. Cách này giữ đúng ngữ cảnh thí nghiệm và giúp hai
+            kết quả luôn ghép cặp khi xem lại.
+          </p>
+        </article>
+
+        <article class="card decision">
+          <h2>6. ReAct chạy deterministic cho nghiệp vụ nhà trọ</h2>
+          <p>
+            Việc chọn tool được điều phối có kiểm soát trong <code>app.py</code>
+            và dùng dữ liệu demo hiện có. Yêu cầu không cần tool mới chuyển đến
+            LLM provider. Điều này giúp phần tìm nhà và đặt lịch vẫn chạy offline
+            và trace dễ kiểm chứng.
+          </p>
+        </article>
+
+        <article class="card decision">
+          <h2>7. Bảo vệ thao tác đặt lịch</h2>
+          <p>
+            Agent chỉ gọi <code>book_viewing</code> khi có mã tin, ngày, giờ,
+            họ tên, số điện thoại và lời xác nhận rõ ràng. Số điện thoại được
+            che bớt trong Action trace và kết quả trả về.
+          </p>
+        </article>
+
+        <article class="card decision">
+          <h2>8. An toàn hiển thị và lỗi API</h2>
+          <p>
+            JavaScript đưa nội dung phản hồi vào DOM bằng <code>textContent</code>
+            để tránh thực thi HTML từ mô hình. API giới hạn request khoảng 1 MB,
+            kiểm tra mode/input và không gửi chi tiết exception nội bộ về trình
+            duyệt.
+          </p>
+        </article>
+
+        <article class="card decision">
+          <h2>9. Hướng giao diện</h2>
+          <p>
+            Giao diện responsive, tiếng Việt, dùng tông xanh trung tính và
+            không dùng thư viện UI hay font từ CDN. Các thành phần chính có
+            label, trạng thái live region và focus state để hỗ trợ bàn phím và
+            trình đọc màn hình.
+          </p>
+        </article>
+
+        <article class="card decision">
+          <h2>10. Xử lý nhiều request đồng thời</h2>
+          <p>
+            Web server xử lý request theo thread. Việc gọi tool được đặt sau
+            một lock dùng chung để hai thao tác đặt cùng một khung giờ không
+            sửa dữ liệu in-memory đồng thời trong bản demo.
+          </p>
+        </article>
+      </section>
+
+      <a class="back-link" href="/">← Quay lại Agent Trace Explorer</a>
+    </main>
+  </body>
+</html>

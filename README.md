@@ -43,6 +43,26 @@ Bài Lab giúp bạn hiểu rõ sự tiến hóa qua 4 cấp độ của hệ th
 
 ---
 
+### 🌐 CHẠY GIAO DIỆN TRA CỨU TRACE
+
+Khởi động web server bằng thư viện chuẩn Python:
+
+```bash
+python src/app.py
+```
+
+Sau đó mở `http://127.0.0.1:8000`. Giao diện cho phép chọn **Baseline**,
+**ReAct** hoặc **So sánh**; trace sau mỗi lần chạy được lưu cục bộ tại
+`data/traces.jsonl`.
+
+Để chạy bản demo trong terminal:
+
+```bash
+python src/app.py --demo
+```
+
+---
+
 ### ⏱️ 3. LỘ TRÌNH THỰC HÀNH (4 MỐC / 150 PHÚT)
 
 ```mermaid
